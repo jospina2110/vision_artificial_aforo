@@ -29,9 +29,10 @@ Solo 3 servicios de GCP (Cloud Run, Firestore, Vertex AI). Sin BigQuery, Looker 
 Requisitos: proyecto GCP con facturación, `gcloud` autenticado, bot de @BotFather y el ID del chat que recibirá las alertas.
 ```bash
 export PROJECT_ID=mi-proyecto TELEGRAM_BOT_TOKEN=123456:ABC TELEGRAM_CHAT_ID=123456789
+export DATABASE_ID=db0jorge MODEL_ID=gemini-3.5-flash VERTEX_LOCATION=global
 ./deploy.sh
 ```
-Al final imprime la URL del dashboard, su clave y los datos para la cámara. El primer build tarda varios minutos (exporta el modelo con PyTorch en una etapa que no llega a la imagen final).
+`DATABASE_ID` debe existir en Firestore Native; el script se detiene si no la encuentra (se puede crear con `FIRESTORE_CREATE_IF_MISSING=1 FIRESTORE_LOCATION=<región>`). `MODEL_ID` usa Gemini 3.5 Flash, que requiere el endpoint global (o multi-región `us`/`eu`). Al final imprime la URL del dashboard, su clave y los datos para la cámara. El primer build tarda varios minutos (exporta el modelo con PyTorch en una etapa que no llega a la imagen final).
 
 ## Cámara del PC
 ```bash
@@ -47,7 +48,7 @@ Filtro de movimiento 8x8 (MAD), envío cada 1.5 s con movimiento y latido cada 6
 3. En Telegram escribe `/start`.
 
 ## Pruebas
-`pip install -r backend/requirements.txt -r pc_client/requirements.txt pytest && pytest` (43 pruebas: histéresis, alertas con foto, edición de zona desde la API, historial, privacidad, bot de preguntas, cliente de webcam).
+`pip install -r backend/requirements.txt -r pc_client/requirements.txt pytest && pytest` (46 pruebas: histéresis, alertas con foto, edición de zona desde la API, historial, privacidad, bot de preguntas, cliente de webcam).
 
 ## Límites y costos (importante)
 - **Capa gratuita ≠ cero garantizado.** Firestore da 20 k escrituras y 50 k lecturas/día; Vertex AI (Gemini), Secret Manager y Cloud Build/Artifact Registry pueden costar centavos. Crea un **presupuesto con alertas**.
@@ -56,4 +57,4 @@ Filtro de movimiento 8x8 (MAD), envío cada 1.5 s con movimiento y latido cada 6
 - **`max-instances=1`:** el tracker vive en RAM; si la instancia se recicla los IDs reinician (la histéresis y el historial no, están en Firestore). Con `min-instances=0` el primer acceso tras inactividad tarda unos segundos (arranque en frío).
 - **Promedios aproximados:** las lecturas se registran al haber movimiento o cada ~60 s, así que el promedio de ocupación pondera por lecturas, no por tiempo.
 - **Privacidad:** el desenfoque no garantiza anonimato total (personas sentadas, parciales o con la cabeza fuera del tercio superior). Aplica Habeas Data (Ley 1581 de 2012): aviso de videovigilancia y política de tratamiento. No es asesoría legal.
-- **Gemini:** `GEMINI_MODEL` por defecto `gemini-2.5-flash`; verifica que siga disponible y cámbialo por variable de entorno si Google lo retira.
+- **Gemini:** `GEMINI_MODEL` por defecto `gemini-3.5-flash` en el endpoint global de Vertex AI; `gemini-3.5-flash` no está disponible en `us-central1`. Si Google lo retira, cámbialo con `MODEL_ID`/`GEMINI_MODEL` y ajusta `VERTEX_LOCATION`.

@@ -15,8 +15,9 @@ class Settings(BaseSettings):
 
     # --- GCP ---
     project_id: str = ""
-    vertex_location: str = "us-central1"
-    gemini_model: str = "gemini-2.5-flash"  # verifica el modelo vigente en Vertex AI
+    firestore_database: str = "(default)"  # ID de la base: "(default)" o una base con nombre (p. ej. db0jorge)
+    vertex_location: str = "global"  # Gemini 3.5 no se sirve en us-central1; global o multi-región us/eu
+    gemini_model: str = "gemini-3.5-flash"
     public_url: str = ""  # URL de Cloud Run (la usa el bot para enlazar el dashboard)
 
     # --- Secretos (Secret Manager) ---

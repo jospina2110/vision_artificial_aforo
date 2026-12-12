@@ -37,7 +37,7 @@ class Store(Protocol):
 class FirestoreStore:
     def __init__(self, settings: Settings, client: firestore.Client | None = None) -> None:
         self._s = settings
-        db = client or firestore.Client(project=settings.project_id)
+        db = client or firestore.Client(project=settings.project_id, database=settings.firestore_database)
         self._zones = db.collection("zonas")
         self._states = db.collection("estado_zona")
         self._images = db.collection("imagenes")

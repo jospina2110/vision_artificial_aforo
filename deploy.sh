@@ -3,6 +3,7 @@
 # Uso:
 #   export PROJECT_ID=mi-proyecto TELEGRAM_BOT_TOKEN=123:ABC TELEGRAM_CHAT_ID=123456789
 #   [opcional] DASHBOARD_TOKEN=... API_KEY=... TELEGRAM_WEBHOOK_SECRET=... REGION=us-central1 ALLOWED_CHAT_IDS=111,222
+#              DATABASE_ID=db0jorge MODEL_ID=gemini-3.5-flash VERTEX_LOCATION=global FIRESTORE_CREATE_IF_MISSING=1
 #   ./deploy.sh
 set -euo pipefail
 
@@ -13,7 +14,9 @@ set -euo pipefail
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-aforo}"
 FIRESTORE_LOCATION="${FIRESTORE_LOCATION:-nam5}"
-VERTEX_LOCATION="${VERTEX_LOCATION:-us-central1}"
+VERTEX_LOCATION="${VERTEX_LOCATION:-global}"
+GEMINI_MODEL="${GEMINI_MODEL:-${MODEL_ID:-gemini-3.5-flash}}"
+FIRESTORE_DATABASE="${FIRESTORE_DATABASE:-${DATABASE_ID:-(default)}}"
 ALLOWED_CHAT_IDS="${ALLOWED_CHAT_IDS:-}"
 SA_NAME="aforo-run"
 SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -34,11 +37,24 @@ for ROLE in roles/datastore.user roles/aiplatform.user roles/secretmanager.secre
 done
 
 echo "▶ 3/6 Firestore (modo nativo) y borrado automático (TTL)"
-gcloud firestore databases describe >/dev/null 2>&1 || \
-  gcloud firestore databases create --location="$FIRESTORE_LOCATION" --type=firestore-native
+if gcloud firestore databases describe --database="$FIRESTORE_DATABASE" >/dev/null 2>&1; then
+  DB_TYPE="$(gcloud firestore databases describe --database="$FIRESTORE_DATABASE" --format='value(type)' 2>/dev/null || true)"
+  if [[ "$DB_TYPE" == "DATASTORE_MODE" ]]; then
+    echo "ERROR: ${FIRESTORE_DATABASE} está en modo Datastore; se requiere Firestore Native." >&2
+    exit 1
+  fi
+  DB_INFO="$(gcloud firestore databases describe --database="$FIRESTORE_DATABASE" --format='value(locationId,type,edition)' 2>/dev/null || true)"
+  echo "   Firestore DB ${FIRESTORE_DATABASE} OK ${DB_INFO}"
+elif [[ "$FIRESTORE_DATABASE" == "(default)" || "${FIRESTORE_CREATE_IF_MISSING:-0}" == "1" ]]; then
+  gcloud firestore databases create --database="$FIRESTORE_DATABASE" --location="$FIRESTORE_LOCATION" --type=firestore-native
+else
+  echo "ERROR: la base Firestore '${FIRESTORE_DATABASE}' no existe." >&2
+  echo "Créala en modo Native o exporta FIRESTORE_CREATE_IF_MISSING=1 FIRESTORE_LOCATION=<región>." >&2
+  exit 1
+fi
 # Alertas (con foto): 30 días; historial por hora: 90 días. Si falla, aplícalo luego desde la consola.
-gcloud firestore fields ttls update expira_en --collection-group=alertas --enable-ttl --async || echo "   (TTL alertas: configúralo manualmente)"
-gcloud firestore fields ttls update expira_en --collection-group=historial_hora --enable-ttl --async || echo "   (TTL historial: configúralo manualmente)"
+gcloud firestore fields ttls update expira_en --collection-group=alertas --database="$FIRESTORE_DATABASE" --enable-ttl --async || echo "   (TTL alertas: configúralo manualmente)"
+gcloud firestore fields ttls update expira_en --collection-group=historial_hora --database="$FIRESTORE_DATABASE" --enable-ttl --async || echo "   (TTL historial: configúralo manualmente)"
 
 echo "▶ 4/6 Secretos"
 put_secret() {
@@ -55,7 +71,7 @@ gcloud run deploy "$SERVICE" \
   --source backend --region "$REGION" --service-account "$SA_EMAIL" --allow-unauthenticated \
   --cpu 1 --memory 1536Mi --min-instances 0 --max-instances 1 --concurrency 4 --timeout 60 --cpu-boost \
   --set-secrets "API_KEY=aforo-api-key:latest,DASHBOARD_TOKEN=aforo-dashboard-token:latest,TELEGRAM_BOT_TOKEN=aforo-telegram-token:latest,TELEGRAM_WEBHOOK_SECRET=aforo-telegram-webhook-secret:latest" \
-  --set-env-vars "^@^PROJECT_ID=${PROJECT_ID}@VERTEX_LOCATION=${VERTEX_LOCATION}@ALERT_CHAT_ID=${TELEGRAM_CHAT_ID}@ALLOWED_CHAT_IDS=${ALLOWED_CHAT_IDS}"
+  --set-env-vars "^@^PROJECT_ID=${PROJECT_ID}@VERTEX_LOCATION=${VERTEX_LOCATION}@GEMINI_MODEL=${GEMINI_MODEL}@FIRESTORE_DATABASE=${FIRESTORE_DATABASE}@ALERT_CHAT_ID=${TELEGRAM_CHAT_ID}@ALLOWED_CHAT_IDS=${ALLOWED_CHAT_IDS}"
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
 gcloud run services update "$SERVICE" --region "$REGION" --update-env-vars "PUBLIC_URL=${URL}" >/dev/null
 
@@ -70,5 +86,7 @@ cat <<MSG
 ✅ Listo
    Dashboard        : ${URL}        (clave: ${DASHBOARD_TOKEN})
    Cámara (cliente) : AFORO_URL=${URL}  AFORO_API_KEY=${API_KEY}
+   Firestore        : ${FIRESTORE_DATABASE}
+   Gemini           : ${GEMINI_MODEL} @ ${VERTEX_LOCATION}
    Guarda ambas claves; también están en Secret Manager (aforo-dashboard-token, aforo-api-key).
 MSG

@@ -27,16 +27,21 @@ class GeminiVertexClient:
     def __init__(self, settings: Settings) -> None:
         from google import genai  # import diferido: acelera el arranque en frío
 
-        self._client = genai.Client(vertexai=True, project=settings.project_id, location=settings.vertex_location)
+        self._client = genai.Client(
+            enterprise=True, project=settings.project_id, location=settings.vertex_location
+        )
         self._model = settings.gemini_model
 
     def generate(self, system_instruction: str, prompt: str) -> str:
         from google.genai import types
 
-        response = self._client.models.generate_content(
-            model=self._model, contents=prompt,
-            config=types.GenerateContentConfig(system_instruction=system_instruction, temperature=0.1, max_output_tokens=600),
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=0.1,
+            max_output_tokens=1024,
+            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
         )
+        response = self._client.models.generate_content(model=self._model, contents=prompt, config=config)
         return (response.text or "").strip()
 
 
