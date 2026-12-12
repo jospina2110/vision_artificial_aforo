@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de aforo</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1c1f24; --muted:#6a7280; --line:#e3e6ea; --ok:#1a9a4b; --bad:#d93025; --warn:#e8a000; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171b; --card:#1d2127; --text:#e8eaed; --muted:#9aa3af; --line:#2c323a; --ok:#3ccf74; --bad:#ff6b5e; --warn:#f0b429; --accent:#6ea0ff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; }
+  main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .wide { grid-column:1/-1; }
+  .big { font-size:46px; font-weight:700; line-height:1; }
+  .badge { display:inline-block; padding:3px 10px; border-radius:99px; font-size:13px; font-weight:600; color:#fff; background:var(--ok); }
+  .badge.bad { background:var(--bad); } .badge.off { background:var(--muted); }
+  .bar { position:relative; height:16px; border-radius:8px; background:var(--line); margin:14px 0 6px; overflow:hidden; }
+  .bar > i { position:absolute; inset:0 auto 0 0; background:var(--ok); transition:width .4s; }
+  .bar.bad > i { background:var(--bad); }
+  .bar > b { position:absolute; top:0; bottom:0; width:2px; background:var(--text); opacity:.55; }
+  .muted { color:var(--muted); font-size:13px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+  .kpi { text-align:center; } .kpi b { display:block; font-size:22px; } .kpi span { font-size:12px; color:var(--muted); }
+  img.shot { width:100%; border-radius:8px; display:block; background:var(--line); min-height:120px; }
+  .alerts { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); }
+  .alert { border:1px solid var(--line); border-radius:10px; overflow:hidden; cursor:pointer; background:var(--bg); }
+  .alert img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:var(--line); }
+  .alert div { padding:6px 8px; font-size:12.5px; } .alert strong { color:var(--bad); }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+  .row { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; }
+  button { padding:9px 14px; border:0; border-radius:8px; font:inherit; font-weight:600; cursor:pointer; background:var(--accent); color:#fff; }
+  button.sec { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  canvas { width:100%; border-radius:8px; touch-action:none; display:block; background:#222; cursor:crosshair; }
+  #msg { margin-top:10px; font-size:13.5px; min-height:20px; } #msg.err { color:var(--bad); } #msg.okm { color:var(--ok); }
+  #login { max-width:380px; margin:12vh auto; } #login input { margin:10px 0; }
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:20; padding:16px; }
+  #modal img { max-width:100%; max-height:90vh; border-radius:8px; }
+  .hidden { display:none !important; }
+  @media (max-width:560px) { .kpis { grid-template-columns:repeat(2,1fr); } .row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>📷 Control de aforo <span id="zoneName" class="muted"></span></h1>
+  <div><span id="badge" class="badge off">sin datos</span> <button class="sec" id="logout" style="margin-left:8px">Salir</button></div>
+</header>
+
+<div id="login" class="card hidden">
+  <h2>Acceso</h2>
+  <p class="muted">Ingresa la clave del dashboard (secreto <code>aforo-dashboard-token</code>).</p>
+  <input id="tokenInput" type="password" placeholder="Clave" autocomplete="current-password">
+  <button id="loginBtn">Entrar</button>
+  <div id="loginMsg" class="muted" style="margin-top:8px"></div>
+</div>
+
+<main id="app" class="hidden">
+  <section class="card">
+    <h2>Estado en vivo</h2>
+    <div class="big"><span id="count">–</span><span class="muted" style="font-size:22px"> / <span id="cap">–</span></span></div>
+    <div class="bar" id="bar"><i id="barFill" style="width:0"></i><b id="barMark" style="left:80%"></b></div>
+    <div class="muted"><span id="pct">–</span>% de ocupación · alerta desde <span id="thr">–</span>%</div>
+    <p class="muted" style="margin:10px 0 0">IDs activos: <span id="ids">–</span><br>Última lectura: <span id="last">–</span></p>
+  </section>
+
+  <section class="card">
+    <h2>Última captura (rostros difuminados)</h2>
+    <img id="shot" class="shot" alt="Última captura">
+    <div class="muted" id="shotAt" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Hoy</h2>
+    <div class="kpis">
+      <div class="kpi"><b id="kPeak">–</b><span>Pico</span></div>
+      <div class="kpi"><b id="kHour">–</b><span>Hora pico</span></div>
+      <div class="kpi"><b id="kAvg">–</b><span>Ocup. prom.</span></div>
+      <div class="kpi"><b id="kAlerts">–</b><span>Alertas</span></div>
+    </div>
+    <svg id="chart" viewBox="0 0 480 120" width="100%" role="img" aria-label="Personas máximas por hora"></svg>
+  </section>
+
+  <section class="card wide">
+    <h2>Alertas con foto</h2>
+    <div id="alerts" class="alerts"></div>
+    <div id="noAlerts" class="muted hidden">Aún no hay alertas registradas.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Zona y capacidad</h2>
+    <div style="display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr));">
+      <div>
+        <canvas id="canvas" width="640" height="480"></canvas>
+        <p class="muted">Arrastra los vértices · clic en el área para agregar un vértice · doble clic sobre un vértice para quitarlo (mínimo 3).</p>
+      </div>
+      <div>
+        <div class="row">
+          <div><label for="fName">Nombre de la zona</label><input id="fName" maxlength="60"></div>
+          <div><label for="fCap">Capacidad máx.</label><input id="fCap" type="number" min="1" max="100000"></div>
+          <div><label for="fThr">Alerta desde (%)</label><input id="fThr" type="number" min="50" max="100" step="1"></div>
+        </div>
+        <p class="muted">La alerta se envía a Telegram al llegar al umbral y se normaliza 5 puntos por debajo (sin spam).</p>
+        <div class="actions">
+          <button id="save">Guardar cambios</button>
+          <button class="sec" id="discard">Descartar</button>
+          <button class="sec" id="reloadImg">Actualizar imagen</button>
+        </div>
+        <div id="msg"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="modal"><img id="modalImg" alt="Foto de alerta"></div>
+
+<script>
+"use strict";
+const TZ = "America/Bogota";
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem("aforo_token") || "";
+let zone = null;          // zona guardada en el servidor
+let pts = [];             // vértices en edición [[x,y],...]
+let dirty = false;
+let bg = null;            // imagen de fondo del editor
+const thumbs = new Map(); // alert_id -> object URL
+
+function fmt(iso) { return iso ? new Date(iso).toLocaleString("es-CO", { timeZone: TZ, hour12: false }) : "–"; }
+function show(el, on) { el.classList.toggle("hidden", !on); }
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "X-Dashboard-Key": token, ...(opts.headers || {}) }, cache: "no-store" });
+  if (res.status === 401) { logout(); throw new Error("Clave inválida"); }
+  return res;
+}
+function logout() { localStorage.removeItem("aforo_token"); token = ""; show($("app"), false); show($("login"), true); }
+
+/* ------------------------------ resumen ------------------------------ */
+async function loadSummary() {
+  if (document.hidden) return;
+  const res = await api("/api/dashboard/summary");
+  const d = await res.json();
+  renderState(d); renderToday(d); renderAlerts(d.alerts);
+  const changed = !zone || JSON.stringify(d.zone) !== JSON.stringify({ ...zone });
+  if (!zone) { zone = d.zone; resetForm(); }
+  else if (!dirty && changed) { zone = d.zone; resetForm(); }
+}
+
+function renderState({ zone: z, state: s }) {
+  $("zoneName").textContent = "· " + z.name;
+  $("count").textContent = s.current_count; $("cap").textContent = z.max_capacity;
+  $("pct").textContent = s.percentage.toFixed(1); $("thr").textContent = z.alert_threshold_pct;
+  const bad = s.alert_active || s.percentage >= z.alert_threshold_pct;
+  $("barFill").style.width = Math.min(100, s.percentage) + "%";
+  $("bar").classList.toggle("bad", bad);
+  $("barMark").style.left = z.alert_threshold_pct + "%";
+  $("ids").textContent = s.tracker_ids.length ? s.tracker_ids.map((i) => "#" + i).join(", ") : "ninguno";
+  $("last").textContent = fmt(s.last_frame_at);
+  const b = $("badge");
+  const stale = !s.last_frame_at || (Date.now() - new Date(s.last_frame_at)) > 5 * 60 * 1000;
+  b.textContent = stale ? "sin señal" : (bad ? "AFORO ALCANZADO" : "normal");
+  b.className = "badge " + (stale ? "off" : (bad ? "bad" : ""));
+}
+
+function renderToday({ today, hourly_today: hours }) {
+  $("kPeak").textContent = today ? today.pico_conteo : "–";
+  $("kHour").textContent = today ? today.hora_pico : "–";
+  $("kAvg").textContent = today ? today.promedio_ocupacion_pct.toFixed(0) + "%" : "–";
+  $("kAlerts").textContent = today ? today.total_alertas : "–";
+  const svg = $("chart"); svg.replaceChildren();
+  const ns = "http://www.w3.org/2000/svg";
+  const max = Math.max(1, ...hours.map((h) => h.max_count), zone ? zone.max_capacity : 1);
+  const bw = 480 / 24;
+  if (zone) { // línea de capacidad
+    const y = 100 - (zone.max_capacity / max) * 90;
+    const l = document.createElementNS(ns, "line");
+    l.setAttribute("x1", 0); l.setAttribute("x2", 480); l.setAttribute("y1", y); l.setAttribute("y2", y);
+    l.setAttribute("stroke", "currentColor"); l.setAttribute("stroke-dasharray", "4 3"); l.setAttribute("opacity", ".4");
+    svg.appendChild(l);
+  }
+  hours.forEach((h) => {
+    const r = document.createElementNS(ns, "rect"); const hh = (h.max_count / max) * 90;
+    r.setAttribute("x", h.hora * bw + 2); r.setAttribute("y", 100 - hh); r.setAttribute("width", bw - 4); r.setAttribute("height", Math.max(1, hh));
+    r.setAttribute("rx", 2); r.setAttribute("fill", h.alerts ? "var(--bad)" : "var(--accent)");
+    const t = document.createElementNS(ns, "title"); t.textContent = `${h.hora}:00 · máx ${h.max_count} · prom ${h.avg_pct}%`; r.appendChild(t);
+    svg.appendChild(r);
+  });
+  for (let h = 0; h < 24; h += 3) {
+    const t = document.createElementNS(ns, "text"); t.setAttribute("x", h * bw + 2); t.setAttribute("y", 116);
+    t.setAttribute("font-size", 9); t.setAttribute("fill", "currentColor"); t.setAttribute("opacity", ".6"); t.textContent = h + "h"; svg.appendChild(t);
+  }
+}
+
+function renderAlerts(alerts) {
+  const box = $("alerts"); box.replaceChildren(); show($("noAlerts"), alerts.length === 0);
+  alerts.forEach((a, i) => {
+    const el = document.createElement("div"); el.className = "alert";
+    const img = document.createElement("img"); img.alt = "Foto de alerta"; el.appendChild(img);
+    const info = document.createElement("div");
+    const s = document.createElement("strong"); s.textContent = `${a.count}/${a.max_capacity} (${a.percentage.toFixed(0)}%)`;
+    info.appendChild(s); info.appendChild(document.createElement("br")); info.appendChild(document.createTextNode(fmt(a.occurred_at)));
+    el.appendChild(info); box.appendChild(el);
+    if (i < 8) loadThumb(a.id, img);
+    el.onclick = async () => { const u = await photoUrl(a.id); if (u) { $("modalImg").src = u; $("modal").style.display = "flex"; } };
+  });
+}
+async function photoUrl(id) {
+  if (thumbs.has(id)) return thumbs.get(id);
+  try { const r = await api(`/api/dashboard/alerts/${id}/photo`); if (!r.ok) return null;
+    const u = URL.createObjectURL(await r.blob()); thumbs.set(id, u); return u; } catch { return null; }
+}
+async function loadThumb(id, img) { const u = await photoUrl(id); if (u) img.src = u; }
+$("modal").onclick = () => { $("modal").style.display = "none"; };
+
+/* ------------------------------ imágenes ------------------------------ */
+async function loadShot() {
+  if (document.hidden) return;
+  try {
+    const r = await api("/api/dashboard/image/annotated"); if (!r.ok) return;
+    const old = $("shot").dataset.u; $("shot").src = $("shot").dataset.u = URL.createObjectURL(await r.blob());
+    if (old) URL.revokeObjectURL(old);
+    $("shotAt").textContent = "Tomada: " + fmt(r.headers.get("X-Captured-At"));
+  } catch (e) { /* sin imagen todavía */ }
+}
+async function loadEditorImage() {
+  try {
+    const r = await api("/api/dashboard/image/clean"); if (!r.ok) return;
+    const img = new Image(); img.onload = () => { bg = img; draw(); }; img.src = URL.createObjectURL(await r.blob());
+  } catch (e) { /* sin imagen */ }
+}
+
+/* ------------------------------ editor de zona ------------------------------ */
+const cv = $("canvas"), ctx = cv.getContext("2d");
+let dragIdx = -1;
+function resetForm() {
+  if (!zone) return;
+  pts = zone.points.map((p) => [...p]); $("fName").value = zone.name; $("fCap").value = zone.max_capacity; $("fThr").value = zone.alert_threshold_pct;
+  dirty = false; draw();
+}
+function draw() {
+  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  if (bg) ctx.drawImage(bg, 0, 0, W, H); else { ctx.fillStyle = "#2a2f36"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#9aa3af"; ctx.font = "16px sans-serif"; ctx.fillText("Esperando imagen de la cámara…", 180, 240); }
+  ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.lineWidth = 1; ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "10px sans-serif";
+  for (let x = 0; x <= W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); ctx.fillText(x, x + 2, 11); }
+  for (let y = 80; y <= H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.fillText(y, 2, y - 2); }
+  if (pts.length) {
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.fillStyle = "rgba(26,154,75,.25)"; ctx.fill(); ctx.strokeStyle = "#3ccf74"; ctx.lineWidth = 2.5; ctx.stroke();
+    pts.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#1a9a4b"; ctx.stroke();
+      ctx.fillStyle = "#000"; ctx.font = "bold 10px sans-serif"; ctx.fillText(i + 1, x - 3, y + 3.5); });
+  }
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * cv.width / r.width), Math.round((e.clientY - r.top) * cv.height / r.height)]; }
+function hit(p) { return pts.findIndex(([x, y]) => Math.hypot(x - p[0], y - p[1]) <= 12); }
+function nearestEdge(p) {
+  let best = 0, bd = Infinity;
+  pts.forEach((a, i) => { const b = pts[(i + 1) % pts.length]; const dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy)); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+cv.addEventListener("pointerdown", (e) => {
+  const p = pos(e), i = hit(p);
+  if (i >= 0) { dragIdx = i; cv.setPointerCapture(e.pointerId); }
+  else if (pts.length < 12) { pts.splice(nearestEdge(p) + 1, 0, p); dragIdx = -1; dirty = true; draw(); }
+});
+cv.addEventListener("pointermove", (e) => {
+  if (dragIdx < 0) return; const p = pos(e);
+  pts[dragIdx] = [Math.max(0, Math.min(cv.width, p[0])), Math.max(0, Math.min(cv.height, p[1]))]; dirty = true; draw();
+});
+cv.addEventListener("pointerup", () => { dragIdx = -1; });
+cv.addEventListener("dblclick", (e) => { const i = hit(pos(e)); if (i >= 0 && pts.length > 3) { pts.splice(i, 1); dirty = true; draw(); } });
+["fName", "fCap", "fThr"].forEach((id) => $(id).addEventListener("input", () => { dirty = true; }));
+
+function say(text, kind) { const m = $("msg"); m.textContent = text; m.className = kind || ""; }
+$("save").onclick = async () => {
+  const body = { name: $("fName").value.trim(), max_capacity: parseInt($("fCap").value, 10), alert_threshold_pct: parseFloat($("fThr").value), points: pts };
+  if (!body.name || !(body.max_capacity > 0) || !(body.alert_threshold_pct >= 50 && body.alert_threshold_pct <= 100)) { say("Revisa nombre, capacidad (>0) y umbral (50-100).", "err"); return; }
+  $("save").disabled = true;
+  try {
+    const r = await api("/api/dashboard/zone", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { say("❌ " + (typeof d.detail === "string" ? d.detail : "Datos inválidos"), "err"); return; }
+    zone = d; dirty = false; resetForm(); say("✅ Guardado. Se aplica desde el próximo fotograma.", "okm"); loadSummary();
+  } catch (e) { say("❌ " + e.message, "err"); } finally { $("save").disabled = false; }
+};
+$("discard").onclick = () => { resetForm(); say(""); };
+$("reloadImg").onclick = loadEditorImage;
+
+/* ------------------------------ acceso / arranque ------------------------------ */
+async function start() {
+  if (!token) { show($("login"), true); show($("app"), false); return; }
+  show($("login"), false); show($("app"), true);
+  try { await loadSummary(); await loadShot(); await loadEditorImage(); } catch (e) { return; }
+  setInterval(() => loadSummary().catch(() => {}), 10000);
+  setInterval(() => loadShot().catch(() => {}), 30000);
+}
+$("loginBtn").onclick = async () => {
+  token = $("tokenInput").value.trim(); if (!token) return;
+  const r = await fetch("/api/dashboard/summary", { headers: { "X-Dashboard-Key": token } });
+  if (r.status === 401) { $("loginMsg").textContent = "Clave incorrecta."; return; }
+  localStorage.setItem("aforo_token", token); location.reload();
+};
+$("tokenInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("loginBtn").click(); });
+$("logout").onclick = () => { logout(); location.reload(); };
+start();
+</script>
+</body>
+</html>

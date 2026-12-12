@@ -1,0 +1,14 @@
+# Runtime ligero: SIN PyTorch / ultralytics (el .onnx se exporta en otra etapa del Docker build)
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
+numpy>=1.26,<3
+onnxruntime>=1.18,<2
+opencv-python-headless>=4.9,<5
+# 0.28+ movió ByteTrack al paquete "trackers"; 0.25-0.27 lo incluye. Arrastra opencv-python (ver Dockerfile).
+supervision>=0.25,<0.28
+httpx>=0.27,<1
+tzdata>=2024.1
+google-cloud-firestore>=2.16,<3
+google-genai>=1.0,<2
